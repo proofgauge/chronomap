@@ -100,6 +100,14 @@ class Scenario:
     legend: list[LegendItem]
     chapter: str | None = None
     source_path: Path | None = None
+    grain: float = 1.0
+    border_width: int = 2
+    font_scale: float = 1.0
+    dpi: int = 96
+    speed: float = 1.0
+    metric_hud: bool = False
+    audio: str | None = None
+    subtitles: str | None = None
 
 
 def _as_rgb(value: Any, default: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -273,14 +281,26 @@ def parse_scenario(data: dict, source_path: Path | None = None) -> Scenario:
         legend=legend,
         chapter=data.get("chapter"),
         source_path=source_path,
+        grain=float(data.get("grain", 1.0)),
+        border_width=int(data.get("border_width", 2)),
+        font_scale=float(data.get("font_scale", 1.0)),
+        dpi=int(data.get("dpi", 96)),
+        speed=float(data.get("speed", 1.0)),
+        metric_hud=bool(data.get("metric_hud", False)),
+        audio=data.get("audio"),
+        subtitles=data.get("subtitles"),
     )
 
 
 def load_scenario(path: str | Path) -> Scenario:
+    from chronomap.importers import apply_scenario_imports
+
     source = Path(path)
     with source.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
-    return parse_scenario(data, source_path=source)
+    scenario = parse_scenario(data, source_path=source)
+    apply_scenario_imports(scenario, data, source.parent)
+    return scenario
 
 
 def year_at_time(scenario: Scenario, t_norm: float) -> float:

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="chronomap-test">
+  <wpt lat="41.90" lon="12.50"><name>Roma</name></wpt>
+  <trk>
+    <name>Appian Way</name>
+    <trkseg>
+      <trkpt lat="41.90" lon="12.50"/>
+      <trkpt lat="41.50" lon="13.00"/>
+      <trkpt lat="41.12" lon="13.90"/>
+    </trkseg>
+  </trk>
+</gpx>

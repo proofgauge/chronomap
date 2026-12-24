@@ -22,6 +22,7 @@ from chronomap.cartography import (
     project_ring,
 )
 from chronomap.easing import clamp01, ease_in_out_cubic, ease_out_cubic
+from chronomap.fonts import set_font_scale
 from chronomap.geo import (
     catmull_rom_lonlat,
     densify_great_circle,
@@ -34,11 +35,14 @@ from chronomap.hud import (
     LabelPlacer,
     draw_event_card,
     draw_legend,
+    draw_metric_hud,
     draw_timeline_hud,
     draw_title_card,
 )
+from chronomap.metrics import MetricSeries, build_metric_series
 from chronomap.projection import project_lonlat
 from chronomap.scenario import Scenario, Territory, format_year, year_at_time
+from chronomap.subtitles import SubtitleCue, cue_at_time, draw_burned_caption
 from chronomap.texture import (
     apply_land_relief,
     dark_relief_canvas,
@@ -92,6 +96,11 @@ class RenderOptions:
     supersample: int = 1
     show_hud: bool = True
     show_title_card: bool = True
+    metric_hud: bool = False
+    font_scale: float = 1.0
+    grain: float = 1.0
+    border_width: int = 2
+    subtitles: list[SubtitleCue] | None = None
 
 
 class FrameRenderer:
@@ -107,6 +116,10 @@ class FrameRenderer:
             holes = [ring.tolist() for ring in poly.rings[1:]]
             land_geoms.append(make_valid(Polygon(poly.rings[0], holes)))
         self.land_union = unary_union(land_geoms) if land_geoms else None
+        set_font_scale(self.options.font_scale or scenario.font_scale)
+        self.metrics: MetricSeries | None = None
+        if self.options.metric_hud or scenario.metric_hud:
+            self.metrics = build_metric_series(scenario)
 
     def camera_at(self, t_norm: float) -> CameraState:
         return interpolate_camera(self.scenario.camera, t_norm)
@@ -134,12 +147,26 @@ class FrameRenderer:
                 draw_legend(rgba, self.scenario, self.theme)
                 draw_event_card(rgba, self.scenario, self.theme, year)
                 placer = LabelPlacer(rgba, self.theme)
-                placer.reserve_hud()
+                placer.reserve_hud(metric_hud=self.metrics is not None)
                 self._draw_place_callouts(placer, camera, year)
                 self._draw_territory_callouts(placer, camera, year)
                 placer.paint()
             if self.options.show_title_card:
                 draw_title_card(rgba, self.scenario, self.theme, t_norm)
+            if self.metrics is not None and not title_active:
+                draw_metric_hud(
+                    rgba,
+                    self.theme,
+                    self.metrics,
+                    t_norm,
+                    font_scale=self.options.font_scale,
+                )
+            if self.options.subtitles:
+                cue = cue_at_time(self.options.subtitles, t_norm * self.scenario.duration)
+                if cue is not None:
+                    draw_burned_caption(
+                        rgba, cue, self.theme, font_scale=self.options.font_scale
+                    )
             draw_timeline_hud(rgba, self.scenario, self.theme, year, t_norm)
         return rgba.convert("RGB")
 
@@ -152,12 +179,13 @@ class FrameRenderer:
         height: int,
     ) -> Image.Image:
         theme = self.theme
+        grain = self.options.grain if self.options.grain is not None else self.scenario.grain
         if theme.parchment:
-            image = parchment_canvas(width, height, theme.land)
+            image = parchment_canvas(width, height, theme.land, grain_amount=grain)
         elif theme.nautical:
-            image = nautical_wash(width, height)
+            image = nautical_wash(width, height, grain_amount=grain)
         else:
-            image = dark_relief_canvas(width, height)
+            image = dark_relief_canvas(width, height, grain_amount=grain)
 
         land_mask = Image.new("L", (width, height), 0)
         self._paint_ocean(image, camera, width, height)
@@ -196,7 +224,9 @@ class FrameRenderer:
             overlay = Image.new("RGB", (width, height), theme.ocean)
             image.paste(overlay)
             if theme.parchment:
-                wash = parchment_canvas(width, height, theme.ocean)
+                wash = parchment_canvas(
+                    width, height, theme.ocean, grain_amount=self.options.grain
+                )
                 image.paste(Image.blend(image, wash, 0.55))
             return
 
@@ -251,7 +281,10 @@ class FrameRenderer:
                 if len(hole_px) >= 3:
                     draw.polygon(hole_px, fill=self.theme.ocean)
                     mask_draw.polygon(hole_px, fill=0)
-            draw.line(exterior + [exterior[0]], fill=outline, width=2 if self.theme.dark else 1)
+            border = max(1, int(self.options.border_width or self.scenario.border_width))
+            if self.theme.dark:
+                border = max(border, 2)
+            draw.line(exterior + [exterior[0]], fill=outline, width=border)
             coast_rings.append(exterior)
 
         if self.theme.relief:
@@ -262,8 +295,9 @@ class FrameRenderer:
             image.paste(Image.fromarray(arr, mode="RGB"))
             # Re-ink luminous coasts after relief.
             draw = ImageDraw.Draw(image)
+            border = max(1, int(self.options.border_width or self.scenario.border_width))
             for ring in coast_rings:
-                draw.line(ring + [ring[0]], fill=self.theme.land_edge, width=2)
+                draw.line(ring + [ring[0]], fill=self.theme.land_edge, width=max(border, 2))
         return coast_rings
 
     def _paint_lakes(
@@ -581,6 +615,11 @@ def render_frame(
     height: int | None = None,
     supersample: int = 2,
     show_hud: bool = True,
+    metric_hud: bool | None = None,
+    font_scale: float | None = None,
+    grain: float | None = None,
+    border_width: int | None = None,
+    subtitles: list | None = None,
 ) -> Image.Image:
     renderer = FrameRenderer(
         scenario,
@@ -590,6 +629,11 @@ def render_frame(
             supersample=supersample,
             show_hud=show_hud,
             show_title_card=False,
+            metric_hud=scenario.metric_hud if metric_hud is None else metric_hud,
+            font_scale=scenario.font_scale if font_scale is None else font_scale,
+            grain=scenario.grain if grain is None else grain,
+            border_width=scenario.border_width if border_width is None else border_width,
+            subtitles=subtitles,
         ),
     )
     if t_norm is not None:

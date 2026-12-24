@@ -1,0 +1,26 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "Imported Coast"},
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[12.5, 41.9], [14.25, 40.85], [23.73, 37.98]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "Imported Isle"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[12.4, 41.8], [12.7, 41.8], [12.7, 42.0], [12.4, 42.0], [12.4, 41.8]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "Ostia"},
+      "geometry": {"type": "Point", "coordinates": [12.3, 41.75]}
+    }
+  ]
+}

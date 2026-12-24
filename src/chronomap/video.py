@@ -20,6 +20,43 @@ def ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
+def mux_audio(video: Path, audio: str | Path, output: Path, duration: float) -> Path:
+    if not ffmpeg_available():
+        raise FFmpegError("ffmpeg is required to mux audio")
+    audio_path = Path(audio)
+    if not audio_path.is_file():
+        raise FileNotFoundError(f"audio file not found: {audio_path}")
+    tmp = output.with_suffix(".mux.mp4")
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(video),
+        "-stream_loop",
+        "-1",
+        "-i",
+        str(audio_path),
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-t",
+        f"{duration:.3f}",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-movflags",
+        "+faststart",
+        str(tmp),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise FFmpegError(proc.stderr or proc.stdout)
+    tmp.replace(output)
+    return output
+
+
 def write_mp4(
     frames: list[Image.Image] | None,
     output: str | Path,
@@ -29,6 +66,8 @@ def write_mp4(
     fps: int,
     renderer: FrameRenderer | None = None,
     frame_count: int | None = None,
+    audio: str | Path | None = None,
+    duration: float | None = None,
 ) -> Path:
     if not ffmpeg_available():
         raise FFmpegError("ffmpeg is required to write MP4 output")
@@ -98,6 +137,13 @@ def write_mp4(
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace") or stdout.decode("utf-8", errors="replace")
         raise FFmpegError(err)
+    if audio:
+        mux_duration = duration
+        if mux_duration is None and renderer is not None:
+            mux_duration = renderer.scenario.duration
+        if mux_duration is None:
+            mux_duration = (frame_count or 1) / max(fps, 1)
+        return mux_audio(out, audio, out, mux_duration)
     return out
 
 
@@ -110,6 +156,12 @@ def render_scenario_mp4(
     fps: int | None = None,
     duration: float | None = None,
     supersample: int = 1,
+    audio: str | Path | None = None,
+    subtitles=None,
+    metric_hud: bool | None = None,
+    font_scale: float | None = None,
+    grain: float | None = None,
+    border_width: int | None = None,
 ) -> Path:
     if width:
         scenario.width = width
@@ -121,7 +173,16 @@ def render_scenario_mp4(
         scenario.duration = duration
     renderer = FrameRenderer(
         scenario,
-        RenderOptions(width=scenario.width, height=scenario.height, supersample=supersample),
+        RenderOptions(
+            width=scenario.width,
+            height=scenario.height,
+            supersample=supersample,
+            metric_hud=scenario.metric_hud if metric_hud is None else metric_hud,
+            font_scale=scenario.font_scale if font_scale is None else font_scale,
+            grain=scenario.grain if grain is None else grain,
+            border_width=scenario.border_width if border_width is None else border_width,
+            subtitles=subtitles,
+        ),
     )
     count = max(1, int(round(scenario.duration * scenario.fps)))
     return write_mp4(
@@ -132,4 +193,6 @@ def render_scenario_mp4(
         fps=scenario.fps,
         renderer=renderer,
         frame_count=count,
+        audio=audio or scenario.audio,
+        duration=scenario.duration,
     )

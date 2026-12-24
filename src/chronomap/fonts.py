@@ -46,7 +46,20 @@ def _first_existing(paths: list[str]) -> str | None:
     return None
 
 
-@lru_cache(maxsize=64)
+_FONT_SCALE = 1.0
+
+
+def set_font_scale(scale: float) -> None:
+    global _FONT_SCALE
+    _FONT_SCALE = max(0.5, float(scale))
+    load_font.cache_clear()
+
+
+def font_scale() -> float:
+    return _FONT_SCALE
+
+
+@lru_cache(maxsize=128)
 def load_font(kind: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     table = {
         "serif": SERIF_REGULAR,
@@ -57,6 +70,7 @@ def load_font(kind: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageF
         "sans-bold": SANS_BOLD,
     }
     path = _first_existing(table.get(kind, SERIF_REGULAR))
+    scaled = max(8, int(round(size * _FONT_SCALE)))
     if path is None:
         return ImageFont.load_default()
-    return ImageFont.truetype(path, size=size)
+    return ImageFont.truetype(path, size=scaled)

@@ -34,7 +34,12 @@ def fractal_noise(width: int, height: int, seed: int = 7, octaves: int = 5) -> n
     return acc
 
 
-def parchment_canvas(width: int, height: int, land_rgb: tuple[int, int, int]) -> Image.Image:
+def parchment_canvas(
+    width: int,
+    height: int,
+    land_rgb: tuple[int, int, int],
+    grain_amount: float = 1.0,
+) -> Image.Image:
     noise = fractal_noise(width, height, seed=11, octaves=6)
     fibers = fractal_noise(width, height, seed=29, octaves=3)
     stain = fractal_noise(width, height, seed=47, octaves=4)
@@ -42,7 +47,7 @@ def parchment_canvas(width: int, height: int, land_rgb: tuple[int, int, int]) ->
     base[..., 0] = land_rgb[0]
     base[..., 1] = land_rgb[1]
     base[..., 2] = land_rgb[2]
-    grain = (noise - 0.5) * 28.0 + (fibers - 0.5) * 10.0
+    grain = ((noise - 0.5) * 28.0 + (fibers - 0.5) * 10.0) * float(grain_amount)
     base += grain[..., None]
     # Warm tea stains toward the edges and random blooms.
     yy = np.linspace(-1.0, 1.0, height, dtype=np.float32)[:, None]
@@ -55,21 +60,23 @@ def parchment_canvas(width: int, height: int, land_rgb: tuple[int, int, int]) ->
     return img.filter(ImageFilter.SMOOTH)
 
 
-def dark_relief_canvas(width: int, height: int) -> Image.Image:
+def dark_relief_canvas(width: int, height: int, grain_amount: float = 1.0) -> Image.Image:
     noise = fractal_noise(width, height, seed=3, octaves=5)
+    amp = 10.0 * float(grain_amount)
     base = np.zeros((height, width, 3), dtype=np.float32)
-    base[..., 0] = 8 + noise * 10
-    base[..., 1] = 14 + noise * 12
-    base[..., 2] = 22 + noise * 16
+    base[..., 0] = 8 + noise * amp
+    base[..., 1] = 14 + noise * (amp + 2)
+    base[..., 2] = 22 + noise * (amp + 6)
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8), mode="RGB")
 
 
-def nautical_wash(width: int, height: int) -> Image.Image:
+def nautical_wash(width: int, height: int, grain_amount: float = 1.0) -> Image.Image:
     noise = fractal_noise(width, height, seed=19, octaves=4)
+    amp = 8.0 * float(grain_amount)
     base = np.zeros((height, width, 3), dtype=np.float32)
-    base[..., 0] = 214 + noise * 10
-    base[..., 1] = 226 + noise * 8
-    base[..., 2] = 230 + noise * 6
+    base[..., 0] = 214 + noise * (amp + 2)
+    base[..., 1] = 226 + noise * amp
+    base[..., 2] = 230 + noise * max(amp - 2, 0)
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8), mode="RGB")
 
 

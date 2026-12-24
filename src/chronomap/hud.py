@@ -150,12 +150,20 @@ class LabelPlacer:
         self.occupied: list[tuple[float, float, float, float]] = []
         self.items: list[tuple[str, tuple[float, float], tuple[float, float]]] = []
 
-    def reserve_hud(self) -> None:
+    def reserve_hud(self, metric_hud: bool = False) -> None:
         width, height = self.image.size
         bar_h = max(78, height // 12)
         self.occupied.append((0, height - bar_h, width, height))
         self.occupied.append((0, 0, 240, 120))
         self.occupied.append((width - 500, 0, width, 160))
+        if metric_hud:
+            box_w = min(280, int(width * 0.28))
+            box_h = 118
+            x0 = width - box_w - 24
+            y0 = height - bar_h - box_h - 16
+            self.occupied.append((x0, y0, x0 + box_w, y0 + box_h))
+        # Burned-in captions occupy the lower centre band.
+        self.occupied.append((width * 0.12, height - bar_h - 90, width * 0.88, height - bar_h))
 
     def _box(self, text: str, tx: float, ty: float) -> tuple[float, float, float, float]:
         dummy = ImageDraw.Draw(self.image)
@@ -229,3 +237,56 @@ def fade_in(t_norm: float, start: float = 0.12, length: float = 0.08) -> float:
     if t_norm <= start:
         return 0.0
     return ease_out_cubic((t_norm - start) / length)
+
+
+def draw_metric_hud(
+    image: Image.Image,
+    theme: Theme,
+    series,
+    t_norm: float,
+    font_scale: float = 1.0,
+) -> None:
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay, "RGBA")
+    width, height = image.size
+    box_w = min(280, int(width * 0.28))
+    box_h = 118
+    x0 = width - box_w - 24
+    y0 = height - max(78, height // 12) - box_h - 16
+    draw.rounded_rectangle((x0, y0, x0 + box_w, y0 + box_h), radius=8, fill=theme.hud_bg)
+    title_font = load_font("sans", max(12, int(13 * font_scale)))
+    value_font = load_font("serif-bold", max(16, int(18 * font_scale)))
+    value = series.value_at(t_norm)
+    draw.text((x0 + 12, y0 + 8), series.label, font=title_font, fill=theme.hud_muted)
+    draw.text(
+        (x0 + 12, y0 + 26),
+        f"{value:,.0f} {series.unit}",
+        font=value_font,
+        fill=theme.hud_fg,
+    )
+    plot = (x0 + 12, y0 + 56, x0 + box_w - 12, y0 + box_h - 12)
+    draw.rectangle(plot, outline=(*theme.hud_muted, 120))
+    values = [sample.value for sample in series.samples]
+    peak = max(values) if values else 1.0
+    peak = peak if peak > 0 else 1.0
+    px0, py0, px1, py1 = plot
+    pw, ph = px1 - px0, py1 - py0
+    points = []
+    visible = [sample for sample in series.samples if sample.t_norm <= t_norm + 1e-9]
+    if not visible:
+        visible = series.samples[:1]
+    for sample in visible:
+        x = px0 + pw * sample.t_norm
+        y = py1 - ph * (sample.value / peak)
+        points.append((x, y))
+    if len(points) >= 2:
+        draw.line(points, fill=(*theme.accent, 230), width=2)
+    # Live bars under the sparkline for the latest samples.
+    bar_n = min(12, len(visible))
+    if bar_n:
+        slot = pw / bar_n
+        for i, sample in enumerate(visible[-bar_n:]):
+            bh = ph * 0.45 * (sample.value / peak)
+            bx = px0 + i * slot + 1
+            draw.rectangle((bx, py1 - bh, bx + slot - 2, py1), fill=(*theme.accent, 90))
+    image.alpha_composite(overlay)
