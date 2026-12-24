@@ -1,0 +1,89 @@
+id: age-of-discovery
+title: Age of Discovery
+subtitle: Vasco da Gama and the Magellan–Elcano circumnavigation
+theme: nautical
+region: world
+projection: mercator
+chapter: Oceanic routes, 1497–1522
+output:
+  width: 1920
+  height: 1080
+  fps: 24
+  duration: 8
+timeline:
+  start_year: 1497
+  end_year: 1522
+  eras:
+    - {year: 1497, label: "Portuguese India voyage"}
+    - {year: 1519, label: "Magellan–Elcano circumnavigation"}
+camera:
+  - {t: 0.00, lon: -9.1, lat: 38.7, zoom: 3.4}
+  - {t: 0.22, lon: 18.5, lat: -20.0, zoom: 2.2}
+  - {t: 0.40, lon: 55.0, lat: 5.0, zoom: 2.4}
+  - {t: 0.55, lon: -20.0, lat: 10.0, zoom: 1.35}
+  - {t: 0.78, lon: -140.0, lat: -10.0, zoom: 1.55}
+  - {t: 1.00, lon: 20.0, lat: 8.0, zoom: 1.25}
+legend:
+  - {label: Vasco da Gama, color: "#A87A2A"}
+  - {label: Magellan–Elcano, color: "#8C4A1C"}
+places:
+  - {name: Lisboa, lon: -9.14, lat: 38.72, appear_year: 1497, kind: port}
+  - {name: Calicut, lon: 75.78, lat: 11.25, appear_year: 1498, kind: port}
+  - {name: Sevilla, lon: -5.99, lat: 37.39, appear_year: 1519, kind: port}
+  - {name: Cebu, lon: 123.89, lat: 10.32, appear_year: 1521, kind: port}
+  - {name: Tidore, lon: 127.40, lat: 0.68, appear_year: 1521, kind: port}
+events:
+  - year: 1497
+    title: Da Gama sails
+    text: A Portuguese fleet rounds Africa for India.
+    hold_years: 1.2
+  - year: 1498
+    title: Calicut
+    text: The sea road to the Indian Ocean is open.
+    hold_years: 1.0
+  - year: 1519
+    title: Magellan departs
+    text: Five ships leave Spain for the Spice Islands.
+    hold_years: 1.0
+  - year: 1522
+    title: Victoria returns
+    text: Elcano completes the first circumnavigation.
+    hold_years: 1.5
+routes:
+  - name: Vasco da Gama
+    style: great-circle
+    color: [168, 122, 42]
+    waypoints:
+      - {lon: -9.14, lat: 38.72, year: 1497.5, label: Lisboa}
+      - {lon: -16.00, lat: 28.30, year: 1497.6}
+      - {lon: -23.50, lat: 15.10, year: 1497.7, label: Cabo Verde}
+      - {lon: -10.00, lat: -5.00, year: 1497.85}
+      - {lon: 5.00, lat: -25.00, year: 1497.95}
+      - {lon: 18.47, lat: -34.36, year: 1497.98, label: Cape of Good Hope}
+      - {lon: 32.60, lat: -25.90, year: 1498.05}
+      - {lon: 40.20, lat: -3.20, year: 1498.15, label: Malindi}
+      - {lon: 55.00, lat: 4.00, year: 1498.25}
+      - {lon: 75.78, lat: 11.25, year: 1498.40, label: Calicut}
+  - name: Magellan-Elcano
+    style: great-circle
+    color: [140, 74, 28]
+    waypoints:
+      - {lon: -5.99, lat: 37.39, year: 1519.70, label: Sevilla}
+      - {lon: -16.50, lat: 28.10, year: 1519.78}
+      - {lon: -23.50, lat: 14.90, year: 1519.85}
+      - {lon: -35.00, lat: -8.00, year: 1519.95, label: Brazil}
+      - {lon: -49.00, lat: -25.00, year: 1520.05}
+      - {lon: -68.00, lat: -52.50, year: 1520.20, label: Strait of Magellan}
+      - {lon: -80.00, lat: -40.00, year: 1520.30}
+      - {lon: -110.00, lat: -25.00, year: 1520.50}
+      - {lon: -140.00, lat: -15.00, year: 1520.70}
+      - {lon: 144.80, lat: 13.45, year: 1521.15, label: Guam}
+      - {lon: 123.89, lat: 10.32, year: 1521.25, label: Cebu}
+      - {lon: 127.40, lat: 0.68, year: 1521.85, label: Tidore}
+      - {lon: 110.00, lat: -8.00, year: 1521.95}
+      - {lon: 80.00, lat: -5.00, year: 1522.05}
+      - {lon: 50.00, lat: -15.00, year: 1522.20}
+      - {lon: 20.00, lat: -35.00, year: 1522.35, label: Cape}
+      - {lon: -5.00, lat: -10.00, year: 1522.50}
+      - {lon: -16.00, lat: 15.00, year: 1522.60}
+      - {lon: -5.99, lat: 37.39, year: 1522.70, label: Sevilla}

@@ -1,0 +1,85 @@
+id: silk-road
+title: The Silk Road
+subtitle: Overland corridors and the maritime spice route
+theme: satellite-dark
+region: eurasia
+projection: equirectangular
+chapter: Eurasian exchange
+output:
+  width: 1920
+  height: 1080
+  fps: 24
+  duration: 8
+timeline:
+  start_year: 100
+  end_year: 1400
+  eras:
+    - {year: 100, label: "Han and Roman exchange"}
+    - {year: 750, label: "Abbasid florescence"}
+    - {year: 1270, label: "Pax Mongolica"}
+camera:
+  - {t: 0.00, lon: 108.9, lat: 34.3, zoom: 4.6}
+  - {t: 0.35, lon: 75.0, lat: 38.0, zoom: 3.2}
+  - {t: 0.70, lon: 55.0, lat: 34.0, zoom: 2.8}
+  - {t: 1.00, lon: 60.0, lat: 32.0, zoom: 2.35}
+legend:
+  - {label: Overland silk roads, color: "#FFB054"}
+  - {label: Maritime spice route, color: "#7ED0C8"}
+places:
+  - {name: Chang'an, lon: 108.94, lat: 34.26, appear_year: 100}
+  - {name: Dunhuang, lon: 94.66, lat: 40.14, appear_year: 100}
+  - {name: Samarkand, lon: 66.96, lat: 39.65, appear_year: 100}
+  - {name: Baghdad, lon: 44.37, lat: 33.31, appear_year: 762}
+  - {name: Constantinople, lon: 28.98, lat: 41.01, appear_year: 330}
+  - {name: Quanzhou, lon: 118.59, lat: 24.91, appear_year: 700, kind: port}
+  - {name: Alexandria, lon: 29.92, lat: 31.20, appear_year: 100, kind: port}
+events:
+  - year: 100
+    title: Han corridors
+    text: Silk moves west through the Gansu corridor.
+    hold_years: 80
+  - year: 750
+    title: Abbasid Baghdad
+    text: A new capital binds the Iranian and Mediterranean roads.
+    hold_years: 70
+  - year: 1271
+    title: Pax Mongolica
+    text: Overland travel is briefly safer across Eurasia.
+    hold_years: 60
+routes:
+  - name: Northern silk road
+    style: catmull-rom
+    color: [255, 176, 84]
+    waypoints:
+      - {lon: 108.94, lat: 34.26, year: 100, label: Chang'an}
+      - {lon: 103.80, lat: 36.06, year: 140}
+      - {lon: 94.66, lat: 40.14, year: 180, label: Dunhuang}
+      - {lon: 89.18, lat: 42.95, year: 240, label: Turfan}
+      - {lon: 75.99, lat: 39.47, year: 320, label: Kashgar}
+      - {lon: 66.96, lat: 39.65, year: 420, label: Samarkand}
+      - {lon: 62.19, lat: 37.66, year: 500, label: Merv}
+      - {lon: 51.40, lat: 35.70, year: 620}
+      - {lon: 44.37, lat: 33.31, year: 780, label: Baghdad}
+      - {lon: 36.16, lat: 36.20, year: 900, label: Antioch}
+      - {lon: 28.98, lat: 41.01, year: 1100, label: Constantinople}
+  - name: Southern silk road
+    style: catmull-rom
+    color: [232, 140, 72]
+    waypoints:
+      - {lon: 94.66, lat: 40.14, year: 200, label: Dunhuang}
+      - {lon: 88.00, lat: 38.00, year: 280}
+      - {lon: 80.00, lat: 37.10, year: 360, label: Khotan}
+      - {lon: 75.99, lat: 39.47, year: 430, label: Kashgar}
+  - name: Maritime spice route
+    style: great-circle
+    color: [126, 208, 200]
+    waypoints:
+      - {lon: 118.59, lat: 24.91, year: 700, label: Quanzhou}
+      - {lon: 109.00, lat: 12.00, year: 760}
+      - {lon: 103.80, lat: 1.30, year: 820, label: Melaka approaches}
+      - {lon: 80.00, lat: 6.00, year: 900, label: Sri Lanka}
+      - {lon: 56.00, lat: 12.00, year: 1000}
+      - {lon: 45.00, lat: 12.80, year: 1100, label: Aden}
+      - {lon: 38.00, lat: 20.00, year: 1200}
+      - {lon: 32.55, lat: 29.95, year: 1300}
+      - {lon: 29.92, lat: 31.20, year: 1380, label: Alexandria}
