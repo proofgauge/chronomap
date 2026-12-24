@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>chronomap studio</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #100d0b;
+      --panel: #1b1612;
+      --line: #3a2e24;
+      --ink: #f0e6d2;
+      --muted: #b7a48a;
+      --accent: #d4a054;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Noto Serif", Georgia, serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    header {
+      padding: 18px 24px 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    h1 { margin: 0; font-size: 26px; letter-spacing: 0.02em; }
+    header p { margin: 6px 0 0; color: var(--muted); }
+    main {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 18px;
+      padding: 18px 24px 28px;
+    }
+    aside, section.stage {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 13px; }
+    select, input[type=range], input[type=number], textarea, button {
+      width: 100%;
+      font: inherit;
+    }
+    select, input[type=number], textarea {
+      background: #120f0c;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row input[type=checkbox] { width: auto; }
+    button {
+      margin-top: 12px;
+      background: #2a2118;
+      color: var(--ink);
+      border: 1px solid #6a5438;
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+    button.primary { background: #3a2a18; border-color: var(--accent); }
+    img#preview {
+      width: 100%;
+      display: block;
+      background: #000;
+      border-radius: 8px;
+      min-height: 280px;
+      object-fit: contain;
+    }
+    #status { color: var(--muted); margin-top: 10px; min-height: 1.2em; }
+    textarea { min-height: 92px; resize: vertical; }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>chronomap studio</h1>
+    <p>Interactive historical map preview, styling, and CLI export.</p>
+  </header>
+  <main>
+    <aside>
+      <label for="preset">Preset / story</label>
+      <select id="preset"></select>
+      <label for="theme">Theme</label>
+      <select id="theme">
+        <option value="parchment">parchment</option>
+        <option value="nautical">nautical</option>
+        <option value="satellite-dark">satellite-dark</option>
+      </select>
+      <label for="projection">Projection</label>
+      <select id="projection">
+        <option value="equirectangular">equirectangular</option>
+        <option value="mercator">mercator</option>
+      </select>
+      <label for="year">Year <span id="yearLabel"></span></label>
+      <input id="year" type="range"/>
+      <label for="dpi">DPI</label>
+      <input id="dpi" type="number" min="48" max="192" step="1" value="96"/>
+      <label for="grain">Grain</label>
+      <input id="grain" type="range" min="0" max="2" step="0.05" value="1"/>
+      <label for="border">Border width</label>
+      <input id="border" type="range" min="1" max="6" step="1" value="2"/>
+      <label for="font">Font scale</label>
+      <input id="font" type="range" min="0.7" max="1.6" step="0.05" value="1"/>
+      <label class="row"><input id="metric" type="checkbox"/> Metric HUD</label>
+      <button class="primary" id="refresh" type="button">Refresh preview</button>
+      <button id="render" type="button">Render MP4</button>
+    </aside>
+    <section class="stage">
+      <img id="preview" alt="Live chronomap preview"/>
+      <div id="status">Loading studio…</div>
+      <label for="cli">CLI command</label>
+      <textarea id="cli" readonly></textarea>
+      <button id="copy" type="button">Copy CLI Command</button>
+    </section>
+  </main>
+  <script>
+    const state = { presets: [] };
+    const $ = (id) => document.getElementById(id);
+
+    function currentPreset() {
+      return state.presets.find((item) => item.id === $("preset").value) || state.presets[0];
+    }
+
+    function payload() {
+      return {
+        preset: $("preset").value,
+        theme: $("theme").value,
+        projection: $("projection").value,
+        year: Number($("year").value),
+        dpi: Number($("dpi").value),
+        grain: Number($("grain").value),
+        border_width: Number($("border").value),
+        font_scale: Number($("font").value),
+        metric_hud: $("metric").checked,
+        width: 960,
+        height: 540
+      };
+    }
+
+    function cliCommand() {
+      const p = payload();
+      const parts = [
+        "chronomap render",
+        "--preset " + p.preset,
+        "--theme " + p.theme,
+        "--projection " + p.projection,
+        "--dpi " + p.dpi,
+        "--grain " + p.grain,
+        "--border-width " + p.border_width,
+        "--font-scale " + p.font_scale
+      ];
+      if (p.metric_hud) parts.push("--metric-hud");
+      parts.push("--out " + p.preset + ".mp4");
+      return parts.join(" ");
+    }
+
+    function syncCli() {
+      $("cli").value = cliCommand();
+      const preset = currentPreset();
+      if (!preset) return;
+      const year = Number($("year").value);
+      $("yearLabel").textContent = year < 0 ? Math.abs(year) + " BCE" : year + " CE";
+    }
+
+    async function loadPresets() {
+      const response = await fetch("/api/presets");
+      const data = await response.json();
+      state.presets = data.presets;
+      $("preset").innerHTML = data.presets.map((item) =>
+        `<option value="${item.id}">${item.title}</option>`
+      ).join("");
+      applyPreset();
+    }
+
+    function applyPreset() {
+      const preset = currentPreset();
+      $("theme").value = preset.theme;
+      $("projection").value = preset.projection;
+      $("year").min = preset.start_year;
+      $("year").max = preset.end_year;
+      $("year").step = 1;
+      $("year").value = preset.end_year;
+      syncCli();
+      refreshPreview();
+    }
+
+    async function refreshPreview() {
+      syncCli();
+      $("status").textContent = "Rendering preview…";
+      const response = await fetch("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload())
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({ error: "preview failed" }));
+        $("status").textContent = err.error || "preview failed";
+        return;
+      }
+      const blob = await response.blob();
+      $("preview").src = URL.createObjectURL(blob);
+      $("status").textContent = "Preview updated.";
+    }
+
+    async function renderMp4() {
+      $("status").textContent = "Rendering MP4… this can take a while.";
+      const body = payload();
+      body.out = body.preset + "-studio.mp4";
+      const response = await fetch("/api/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json();
+      $("status").textContent = data.ok ? ("Wrote " + data.path) : (data.error || "render failed");
+    }
+
+    $("preset").addEventListener("change", applyPreset);
+    ["theme", "projection", "year", "dpi", "grain", "border", "font", "metric"].forEach((id) => {
+      $(id).addEventListener("change", refreshPreview);
+      $(id).addEventListener("input", syncCli);
+    });
+    $("refresh").addEventListener("click", refreshPreview);
+    $("render").addEventListener("click", renderMp4);
+    $("copy").addEventListener("click", async () => {
+      await navigator.clipboard.writeText($("cli").value);
+      $("status").textContent = "CLI command copied.";
+    });
+    loadPresets().catch((err) => { $("status").textContent = String(err); });
+  </script>
+</body>
+</html>

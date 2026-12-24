@@ -1,8 +1,12 @@
 # chronomap
 
+![chronomap demo](docs/demo.gif)
+
+![chronomap proof sheet](docs/proof-sheet.png)
+
 Museum-grade, CPU-only Python engine for historical map, territory-expansion, and maritime-voyage timelapse videos.
 
-**v2 Pinnacle Edition** adds GeoJSON/GPX/KML import, audio muxing, SRT captions, a live metric HUD, fine-grained render parameters, and a self-contained HTML timeline scrubber.
+**v2.1 Studio UI** adds a local interactive studio, plus GeoJSON/GPX/KML import, audio muxing, SRT captions, a live metric HUD, and a self-contained HTML timeline scrubber.
 
 Runtime rendering is fully offline. Coastlines are bundled from Natural Earth 1:50m (public domain). Frames are piped to `ffmpeg` for H.264 MP4.
 
@@ -14,6 +18,15 @@ pip install -e ".[dev]"
 
 `ffmpeg` must be on `PATH` for MP4 output and audio muxing.
 
+## Studio UI
+
+```bash
+chronomap studio
+chronomap studio --host 127.0.0.1 --port 8765 --no-open
+```
+
+The studio serves a dark-mode page at `http://127.0.0.1:8765/` with preset, theme, projection, year scrubber, DPI, grain, border width, font scale, and metric HUD controls. Live frames come from `POST /api/preview`. **Copy CLI Command** writes the matching `chronomap render` invocation, and **Render MP4** calls `POST /api/render`.
+
 ## CLI
 
 ```bash
@@ -24,7 +37,7 @@ chronomap frame --preset roman-empire --year 117 --out poster.png
 chronomap render --preset silk-road --shorts --out silk-road-vertical.mp4
 ```
 
-### v2 imports, audio, captions, and HUD
+### Imports, audio, captions, and HUD
 
 ```bash
 chronomap render scenario.yaml --geojson borders.geojson --gpx voyage.gpx --kml route.kml --out video.mp4

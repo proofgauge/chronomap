@@ -9,3 +9,4 @@ build/
 *.mp4
 .coverage
 htmlcov/
+docs/_demo_work/

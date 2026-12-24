@@ -13,6 +13,7 @@ from chronomap.preview import write_preview_html
 from chronomap.projection import VALID_PROJECTIONS
 from chronomap.render import render_frame
 from chronomap.scenario import Scenario, load_scenario, parse_scenario
+from chronomap.studio import DEFAULT_HOST, DEFAULT_PORT, serve_studio
 from chronomap.subtitles import generate_scenario_srt, load_srt, write_srt
 from chronomap.video import render_scenario_mp4
 
@@ -179,6 +180,11 @@ def cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_studio(args: argparse.Namespace) -> int:
+    serve_studio(host=args.host, port=args.port, open_browser=not args.no_open)
+    return 0
+
+
 def cmd_preview_html(args: argparse.Namespace) -> int:
     scenario = _load(args)
     _maybe_export_srt(args, scenario)
@@ -253,6 +259,12 @@ def build_parser() -> argparse.ArgumentParser:
     preview.add_argument("--out", required=True, help="output HTML path")
     preview.add_argument("--keyframes", type=int, default=12)
     preview.set_defaults(func=cmd_preview_html)
+
+    studio = sub.add_parser("studio", help="launch the local interactive studio UI")
+    studio.add_argument("--host", default=DEFAULT_HOST)
+    studio.add_argument("--port", type=int, default=DEFAULT_PORT)
+    studio.add_argument("--no-open", action="store_true", help="do not open a browser")
+    studio.set_defaults(func=cmd_studio)
 
     return parser
 

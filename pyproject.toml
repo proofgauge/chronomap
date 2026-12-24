@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chronomap"
-version = "2.0.0"
+version = "2.1.0"
 description = "Museum-grade CPU-only engine for historical map, territory, and voyage timelapse videos."
 readme = "README.md"
 license = { text = "MIT" }
@@ -28,7 +28,7 @@ chronomap = "chronomap.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-chronomap = ["data/*.json", "scenarios/*.yaml"]
+chronomap = ["data/*.json", "scenarios/*.yaml", "studio.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
