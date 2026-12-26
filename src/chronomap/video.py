@@ -6,6 +6,7 @@ import math
 import shutil
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from PIL import Image
@@ -24,6 +25,8 @@ def ffmpeg_available() -> bool:
 
 
 def mux_audio(video: Path, audio: str | Path, output: Path, duration: float) -> Path:
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("duration must be positive and finite")
     final = Path(output)
     with staged_output(final) as output:
         if not ffmpeg_available():
@@ -46,7 +49,7 @@ def mux_audio(video: Path, audio: str | Path, output: Path, duration: float) -> 
             "-c:a",
             "aac",
             "-t",
-            f"{duration:.3f}",
+            f"{duration:.9f}",
             "-map",
             "0:v:0",
             "-map",
@@ -76,6 +79,10 @@ def write_mp4(
 ) -> Path:
     if not ffmpeg_available():
         raise FFmpegError("ffmpeg is required to write MP4 output")
+    if width < 2 or height < 2:
+        raise ValueError("width and height must be positive")
+    if duration is not None and (not math.isfinite(duration) or duration <= 0):
+        raise ValueError("duration must be positive and finite")
     if width % 2 or height % 2:
         raise ValueError("width and height must be even for yuv420p")
 
@@ -154,12 +161,9 @@ def write_mp4(
                 errors.seek(0)
                 raise FFmpegError(errors.read().decode("utf-8", errors="replace"))
         if audio:
-            mux_duration = duration
-            if mux_duration is None and renderer is not None:
-                mux_duration = renderer.scenario.duration
-            if mux_duration is None:
-                mux_duration = written / fps
-            mux_audio(out, audio, out, mux_duration)
+            # A preview may render only a subset of the scenario. Use its
+            # actual frame count unless the caller explicitly requests a trim.
+            mux_audio(out, audio, out, duration if duration is not None else written / fps)
         return final
 
 
@@ -179,14 +183,20 @@ def render_scenario_mp4(
     grain: float | None = None,
     border_width: int | None = None,
 ) -> Path:
-    if width:
-        scenario.width = width
-    if height:
-        scenario.height = height
-    if fps:
-        scenario.fps = fps
-    if duration:
-        scenario.duration = duration
+    # A preview must not change subsequent exports of the same scenario.
+    scenario = replace(
+        scenario,
+        width=scenario.width if width is None else width,
+        height=scenario.height if height is None else height,
+        fps=scenario.fps if fps is None else fps,
+        duration=scenario.duration if duration is None else duration,
+    )
+    if not math.isfinite(scenario.duration) or scenario.duration <= 0:
+        raise ValueError("duration must be positive and finite")
+    if not math.isfinite(scenario.fps) or scenario.fps <= 0:
+        raise ValueError("fps must be positive and finite")
+    if scenario.width <= 0 or scenario.height <= 0:
+        raise ValueError("width and height must be positive")
     renderer = FrameRenderer(
         scenario,
         RenderOptions(
@@ -210,5 +220,5 @@ def render_scenario_mp4(
         renderer=renderer,
         frame_count=count,
         audio=audio or scenario.audio,
-        duration=scenario.duration,
+        duration=count / scenario.fps,
     )

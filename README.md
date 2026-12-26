@@ -122,3 +122,11 @@ For map videos with looped audio, choose a regular file in a writable directory 
 Use the number of frames sent to FFmpeg for an implicit frame-list duration. The encoder now drains diagnostics to a file and closes on renderer errors. Audio muxing uses separate scratch space even when replacing a video in place.
 
 Covered entry points include `write_mp4`, `mux_audio`. Run `python -m pytest -q tests/test_output_commit.py` to exercise interrupted and successful writes.
+
+## Preview timing
+
+Dimensions, frame rate and duration passed to `render_scenario_mp4` apply only
+to that render. The original scenario can be reused for the master export.
+Specify positive values. When rendering fewer frames with `write_mp4`, the
+default audio duration is the number of frames actually sent divided by the
+frame rate. An explicit `duration` on that low-level function still controls muxing.
