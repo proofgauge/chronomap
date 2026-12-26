@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 import subprocess
+import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from PIL import Image
 
+from chronomap._output import staged_output
 from chronomap.render import FrameRenderer, RenderOptions
 from chronomap.scenario import Scenario
 
@@ -21,40 +25,44 @@ def ffmpeg_available() -> bool:
 
 
 def mux_audio(video: Path, audio: str | Path, output: Path, duration: float) -> Path:
-    if not ffmpeg_available():
-        raise FFmpegError("ffmpeg is required to mux audio")
-    audio_path = Path(audio)
-    if not audio_path.is_file():
-        raise FileNotFoundError(f"audio file not found: {audio_path}")
-    tmp = output.with_suffix(".mux.mp4")
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        str(video),
-        "-stream_loop",
-        "-1",
-        "-i",
-        str(audio_path),
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-t",
-        f"{duration:.3f}",
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0",
-        "-movflags",
-        "+faststart",
-        str(tmp),
-    ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise FFmpegError(proc.stderr or proc.stdout)
-    tmp.replace(output)
-    return output
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("duration must be positive and finite")
+    final = Path(output)
+    with staged_output(final) as output:
+        if not ffmpeg_available():
+            raise FFmpegError("ffmpeg is required to mux audio")
+        audio_path = Path(audio)
+        if not audio_path.is_file():
+            raise FileNotFoundError(f"audio file not found: {audio_path}")
+        tmp = output.with_suffix(".mux.mp4")
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(video),
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(audio_path),
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-t",
+            f"{duration:.9f}",
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-movflags",
+            "+faststart",
+            str(tmp),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise FFmpegError(proc.stderr or proc.stdout)
+        tmp.replace(output)
+        return final
 
 
 def write_mp4(
@@ -71,80 +79,92 @@ def write_mp4(
 ) -> Path:
     if not ffmpeg_available():
         raise FFmpegError("ffmpeg is required to write MP4 output")
+    if width < 2 or height < 2:
+        raise ValueError("width and height must be positive")
+    if duration is not None and (not math.isfinite(duration) or duration <= 0):
+        raise ValueError("duration must be positive and finite")
     if width % 2 or height % 2:
         raise ValueError("width and height must be even for yuv420p")
 
-    out = Path(output)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-f",
-        "rawvideo",
-        "-vcodec",
-        "rawvideo",
-        "-s",
-        f"{width}x{height}",
-        "-pix_fmt",
-        "rgb24",
-        "-r",
-        str(fps),
-        "-i",
-        "-",
-        "-an",
-        "-vcodec",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        "-crf",
-        "18",
-        str(out),
-    ]
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    assert proc.stdin is not None
-    try:
-        if renderer is not None:
-            if frame_count is not None:
-                count = frame_count
-            else:
-                count = max(1, int(round(renderer.scenario.duration * fps)))
-            for i in range(count):
-                t_norm = 0.0 if count == 1 else i / (count - 1)
-                frame = renderer.render_time(t_norm)
-                if frame.size != (width, height):
-                    frame = frame.resize((width, height), Image.Resampling.LANCZOS)
-                proc.stdin.write(frame.convert("RGB").tobytes())
-        elif frames is not None:
-            for frame in frames:
-                rgb = frame.convert("RGB")
-                if rgb.size != (width, height):
-                    rgb = rgb.resize((width, height), Image.Resampling.LANCZOS)
-                proc.stdin.write(rgb.tobytes())
-        else:
+    final = Path(output)
+    with staged_output(final) as out:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-vcodec",
+            "rawvideo",
+            "-s",
+            f"{width}x{height}",
+            "-pix_fmt",
+            "rgb24",
+            "-r",
+            str(fps),
+            "-i",
+            "-",
+            "-an",
+            "-vcodec",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-crf",
+            "18",
+            str(out),
+        ]
+        if not math.isfinite(fps) or fps <= 0:
+            raise ValueError("fps must be positive and finite")
+        if renderer is None and not frames:
             raise ValueError("write_mp4 requires frames or a renderer")
-    finally:
-        if proc.stdin and not proc.stdin.closed:
-            proc.stdin.close()
-        proc.stdin = None
-    stdout, stderr = proc.communicate()
-    if proc.returncode != 0:
-        err = stderr.decode("utf-8", errors="replace") or stdout.decode("utf-8", errors="replace")
-        raise FFmpegError(err)
-    if audio:
-        mux_duration = duration
-        if mux_duration is None and renderer is not None:
-            mux_duration = renderer.scenario.duration
-        if mux_duration is None:
-            mux_duration = (frame_count or 1) / max(fps, 1)
-        return mux_audio(out, audio, out, mux_duration)
-    return out
+        if frame_count is not None and renderer is not None and frame_count < 1:
+            raise ValueError("frame_count must be positive")
+
+        # A full stderr pipe can block FFmpeg while we are still feeding RGB frames.
+        written = 0
+        with (
+            tempfile.TemporaryFile() as errors,
+            subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errors
+            ) as proc,
+        ):
+            assert proc.stdin is not None
+            try:
+                with proc.stdin:
+                    if renderer is not None:
+                        if frame_count is not None:
+                            count = frame_count
+                        else:
+                            count = max(1, int(round(renderer.scenario.duration * fps)))
+                        for i in range(count):
+                            t_norm = 0.0 if count == 1 else i / (count - 1)
+                            frame = renderer.render_time(t_norm)
+                            if frame.size != (width, height):
+                                frame = frame.resize((width, height), Image.Resampling.LANCZOS)
+                            proc.stdin.write(frame.convert("RGB").tobytes())
+                            written += 1
+                    elif frames is not None:
+                        for frame in frames:
+                            rgb = frame.convert("RGB")
+                            if rgb.size != (width, height):
+                                rgb = rgb.resize((width, height), Image.Resampling.LANCZOS)
+                            proc.stdin.write(rgb.tobytes())
+                            written += 1
+            except BrokenPipeError as exc:
+                proc.wait()
+                errors.seek(0)
+                raise FFmpegError(errors.read().decode("utf-8", errors="replace")) from exc
+            if proc.wait() != 0:
+                errors.seek(0)
+                raise FFmpegError(errors.read().decode("utf-8", errors="replace"))
+        if audio:
+            # A preview may render only a subset of the scenario. Use its
+            # actual frame count unless the caller explicitly requests a trim.
+            mux_audio(out, audio, out, duration if duration is not None else written / fps)
+        return final
 
 
 def render_scenario_mp4(
@@ -163,14 +183,20 @@ def render_scenario_mp4(
     grain: float | None = None,
     border_width: int | None = None,
 ) -> Path:
-    if width:
-        scenario.width = width
-    if height:
-        scenario.height = height
-    if fps:
-        scenario.fps = fps
-    if duration:
-        scenario.duration = duration
+    # A preview must not change subsequent exports of the same scenario.
+    scenario = replace(
+        scenario,
+        width=scenario.width if width is None else width,
+        height=scenario.height if height is None else height,
+        fps=scenario.fps if fps is None else fps,
+        duration=scenario.duration if duration is None else duration,
+    )
+    if not math.isfinite(scenario.duration) or scenario.duration <= 0:
+        raise ValueError("duration must be positive and finite")
+    if not math.isfinite(scenario.fps) or scenario.fps <= 0:
+        raise ValueError("fps must be positive and finite")
+    if scenario.width <= 0 or scenario.height <= 0:
+        raise ValueError("width and height must be positive")
     renderer = FrameRenderer(
         scenario,
         RenderOptions(
@@ -194,5 +220,5 @@ def render_scenario_mp4(
         renderer=renderer,
         frame_count=count,
         audio=audio or scenario.audio,
-        duration=scenario.duration,
+        duration=count / scenario.fps,
     )
