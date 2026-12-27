@@ -33,6 +33,7 @@ from chronomap.geo import (
 from chronomap.geodata import load_region, world_raster
 from chronomap.hud import (
     LabelPlacer,
+    active_event,
     draw_event_card,
     draw_legend,
     draw_metric_hud,
@@ -41,7 +42,7 @@ from chronomap.hud import (
 )
 from chronomap.metrics import MetricSeries, build_metric_series
 from chronomap.projection import project_lonlat
-from chronomap.scenario import Scenario, Territory, format_year, year_at_time
+from chronomap.scenario import Scenario, Territory, format_year, in_timeline, year_at_time
 from chronomap.subtitles import SubtitleCue, cue_at_time, draw_burned_caption
 from chronomap.texture import (
     apply_land_relief,
@@ -125,7 +126,7 @@ class FrameRenderer:
         return interpolate_camera(self.scenario.camera, t_norm)
 
     def render_time(self, t_norm: float) -> Image.Image:
-        t_norm = clamp01(t_norm)
+        t_norm = 0.0 if self.scenario.frame_count == 1 else clamp01(t_norm)
         year = year_at_time(self.scenario, t_norm)
         return self.render_year(year, t_norm=t_norm)
 
@@ -142,16 +143,26 @@ class FrameRenderer:
             frame = frame.resize((self.width, self.height), Image.Resampling.LANCZOS)
         rgba = frame.convert("RGBA")
         if self.options.show_hud:
-            title_active = self.options.show_title_card and t_norm <= 0.16
+            event = active_event(self.scenario, year)
+            cue = None
+            if self.options.subtitles and in_timeline(self.scenario, year):
+                cue = cue_at_time(
+                    self.options.subtitles, self.scenario.presentation_time(t_norm)
+                )
+            # On short frames the caption band overlaps the cards. Burn matching text once.
+            compact_caption = cue.text if cue and self.height < 300 else None
+            title_active = self.options.show_title_card and t_norm < 0.16 and event is None
             if not title_active:
                 draw_legend(rgba, self.scenario, self.theme)
-                draw_event_card(rgba, self.scenario, self.theme, year)
+                if event is not None and compact_caption != event.caption:
+                    draw_event_card(rgba, self.scenario, self.theme, year)
                 placer = LabelPlacer(rgba, self.theme)
                 placer.reserve_hud(metric_hud=self.metrics is not None)
                 self._draw_place_callouts(placer, camera, year)
                 self._draw_territory_callouts(placer, camera, year)
                 placer.paint()
-            if self.options.show_title_card:
+            title = f"{self.scenario.title}\n{self.scenario.subtitle}".rstrip()
+            if title_active and compact_caption != title:
                 draw_title_card(rgba, self.scenario, self.theme, t_norm)
             if self.metrics is not None and not title_active:
                 draw_metric_hud(
@@ -161,12 +172,8 @@ class FrameRenderer:
                     t_norm,
                     font_scale=self.options.font_scale,
                 )
-            if self.options.subtitles:
-                cue = cue_at_time(self.options.subtitles, t_norm * self.scenario.duration)
-                if cue is not None:
-                    draw_burned_caption(
-                        rgba, cue, self.theme, font_scale=self.options.font_scale
-                    )
+            if cue is not None:
+                draw_burned_caption(rgba, cue, self.theme, font_scale=self.options.font_scale)
             draw_timeline_hud(rgba, self.scenario, self.theme, year, t_norm)
         return rgba.convert("RGB")
 
@@ -639,5 +646,5 @@ def render_frame(
     if t_norm is not None:
         return renderer.render_time(t_norm)
     if year is None:
-        year = scenario.end_year
+        year = year_at_time(scenario, 1.0)
     return renderer.render_year(year)

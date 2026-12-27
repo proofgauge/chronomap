@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
+from chronomap._output import staged_files
 from chronomap.config import load_config
 from chronomap.importers import load_geo_file, merge_imported
 from chronomap.presets import list_presets, load_preset
@@ -76,13 +79,19 @@ def _load(args: argparse.Namespace) -> Scenario:
         scenario.width = args.width
     if getattr(args, "height", None):
         scenario.height = args.height
-    if getattr(args, "fps", None):
+    if getattr(args, "fps", None) is not None:
         scenario.fps = int(args.fps)
-    if getattr(args, "duration", None):
+    if getattr(args, "duration", None) is not None:
         scenario.duration = float(args.duration)
-    if getattr(args, "speed", None):
+    if getattr(args, "speed", None) is not None:
         scenario.speed = float(args.speed)
-    if scenario.speed and scenario.speed != 1.0:
+    if not math.isfinite(scenario.speed) or scenario.speed <= 0:
+        raise ValueError("speed must be positive and finite")
+    if not math.isfinite(scenario.duration) or scenario.duration <= 0:
+        raise ValueError("duration must be positive and finite")
+    if scenario.fps <= 0:
+        raise ValueError("fps must be positive")
+    if scenario.speed != 1.0:
         scenario.duration = max(0.1, scenario.duration / float(scenario.speed))
     if getattr(args, "dpi", None):
         scenario.dpi = int(args.dpi)
@@ -98,6 +107,12 @@ def _load(args: argparse.Namespace) -> Scenario:
         scenario.font_scale = float(args.font_scale)
     if getattr(args, "metric_hud", False):
         scenario.metric_hud = True
+    # Keep source paths even if the CLI overrides a scenario option.
+    scenario.extra_inputs.extend(
+        Path(path).absolute()
+        for path in (args.config, args.scenario, scenario.audio, scenario.subtitles)
+        if path
+    )
     if getattr(args, "audio", None):
         scenario.audio = args.audio
     if getattr(args, "subtitles", None):
@@ -112,17 +127,24 @@ def _load(args: argparse.Namespace) -> Scenario:
                 path, start_year=scenario.start_year, end_year=scenario.end_year
             )
             merge_imported(scenario, imported)
+            scenario.extra_inputs.append(Path(path).absolute())
 
     if scenario.width % 2 or scenario.height % 2:
         raise SystemExit("width and height must be even")
     return scenario
 
 
-def _maybe_export_srt(args: argparse.Namespace, scenario: Scenario) -> None:
-    export_path = getattr(args, "export_srt", None)
-    if export_path:
-        write_srt(export_path, generate_scenario_srt(scenario))
-        print(f"wrote {export_path}")
+@contextmanager
+def _export(args: argparse.Namespace, scenario: Scenario):
+    target = Path(args.out)
+    subtitle = Path(args.export_srt) if args.export_srt else None
+    with staged_files(target, subtitle, inputs=scenario.input_paths) as (output, captions):
+        yield output
+        if captions is not None:
+            write_srt(captions, generate_scenario_srt(scenario))
+    if subtitle is not None:
+        print(f"wrote {subtitle}")
+    print(f"wrote {target}")
 
 
 def cmd_presets(_: argparse.Namespace) -> int:
@@ -134,49 +156,44 @@ def cmd_presets(_: argparse.Namespace) -> int:
 
 def cmd_frame(args: argparse.Namespace) -> int:
     scenario = _load(args)
-    _maybe_export_srt(args, scenario)
-    subtitles = load_srt(scenario.subtitles) if scenario.subtitles else None
-    image = render_frame(
-        scenario,
-        year=args.year,
-        width=scenario.width,
-        height=scenario.height,
-        supersample=args.supersample,
-        show_hud=not args.no_hud,
-        metric_hud=scenario.metric_hud,
-        font_scale=scenario.font_scale,
-        grain=scenario.grain,
-        border_width=scenario.border_width,
-        subtitles=subtitles,
-    )
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    image.save(out, format="PNG", dpi=(scenario.dpi, scenario.dpi))
-    print(f"wrote {out}")
+    with _export(args, scenario) as out:
+        subtitles = load_srt(scenario.subtitles) if scenario.subtitles else None
+        image = render_frame(
+            scenario,
+            year=args.year,
+            width=scenario.width,
+            height=scenario.height,
+            supersample=args.supersample,
+            show_hud=not args.no_hud,
+            metric_hud=scenario.metric_hud,
+            font_scale=scenario.font_scale,
+            grain=scenario.grain,
+            border_width=scenario.border_width,
+            subtitles=subtitles,
+        )
+        image.save(out, format="PNG", dpi=(scenario.dpi, scenario.dpi))
     return 0
 
 
 def cmd_render(args: argparse.Namespace) -> int:
     scenario = _load(args)
-    _maybe_export_srt(args, scenario)
-    subtitles = load_srt(scenario.subtitles) if scenario.subtitles else None
-    out = Path(args.out)
-    render_scenario_mp4(
-        scenario,
-        out,
-        width=scenario.width,
-        height=scenario.height,
-        fps=scenario.fps,
-        duration=scenario.duration,
-        supersample=args.supersample,
-        audio=scenario.audio,
-        subtitles=subtitles,
-        metric_hud=scenario.metric_hud,
-        font_scale=scenario.font_scale,
-        grain=scenario.grain,
-        border_width=scenario.border_width,
-    )
-    print(f"wrote {out}")
+    with _export(args, scenario) as out:
+        subtitles = load_srt(scenario.subtitles) if scenario.subtitles else None
+        render_scenario_mp4(
+            scenario,
+            out,
+            width=scenario.width,
+            height=scenario.height,
+            fps=scenario.fps,
+            duration=scenario.duration,
+            supersample=args.supersample,
+            audio=scenario.audio,
+            subtitles=subtitles,
+            metric_hud=scenario.metric_hud,
+            font_scale=scenario.font_scale,
+            grain=scenario.grain,
+            border_width=scenario.border_width,
+        )
     return 0
 
 
@@ -187,23 +204,21 @@ def cmd_studio(args: argparse.Namespace) -> int:
 
 def cmd_preview_html(args: argparse.Namespace) -> int:
     scenario = _load(args)
-    _maybe_export_srt(args, scenario)
-    width = scenario.width if args.width or args.dpi else min(scenario.width, 960)
-    height = scenario.height if args.height or args.dpi else min(scenario.height, 540)
-    if width % 2:
-        width += 1
-    if height % 2:
-        height += 1
-    out = Path(args.out)
-    write_preview_html(
-        scenario,
-        out,
-        width=width,
-        height=height,
-        keyframes=args.keyframes,
-        supersample=args.supersample,
-    )
-    print(f"wrote {out}")
+    with _export(args, scenario) as out:
+        width = scenario.width if args.width or args.dpi else min(scenario.width, 960)
+        height = scenario.height if args.height or args.dpi else min(scenario.height, 540)
+        if width % 2:
+            width += 1
+        if height % 2:
+            height += 1
+        write_preview_html(
+            scenario,
+            out,
+            width=width,
+            height=height,
+            keyframes=args.keyframes,
+            supersample=args.supersample,
+        )
     return 0
 
 

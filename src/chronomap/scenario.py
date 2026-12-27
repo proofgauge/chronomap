@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import yaml
 
@@ -64,6 +65,10 @@ class EventCard:
     text: str
     hold_years: float = 8.0
 
+    @property
+    def caption(self) -> str:
+        return f"{self.title}\n{self.text}" if self.text else self.title
+
 
 @dataclass
 class EraLabel:
@@ -108,6 +113,24 @@ class Scenario:
     metric_hud: bool = False
     audio: str | None = None
     subtitles: str | None = None
+    extra_inputs: list[Path] = field(default_factory=list, repr=False, compare=False)
+
+    @property
+    def input_paths(self) -> tuple[Path, ...]:
+        files = (self.source_path, self.audio, self.subtitles, *self.extra_inputs)
+        return tuple(Path(path) for path in files if path)
+
+    @property
+    def frame_count(self) -> int:
+        if self.duration <= 0 or not math.isfinite(self.duration):
+            raise ValueError("duration must be positive and finite")
+        if self.fps <= 0 or not math.isfinite(self.fps):
+            raise ValueError("fps must be positive and finite")
+        return max(1, int(round(self.duration * self.fps)))
+
+    def presentation_time(self, progress: float) -> float:
+        """The renderer samples both endpoints across N frames, at times 0 to (N-1)/fps."""
+        return round(progress * (self.frame_count - 1) / self.fps, 9)
 
 
 def _as_rgb(value: Any, default: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -166,6 +189,8 @@ def parse_scenario(data: dict, source_path: Path | None = None) -> Scenario:
     timeline = data.get("timeline") or {}
     start_year = float(timeline.get("start_year", data.get("start_year", 0)))
     end_year = float(timeline.get("end_year", data.get("end_year", 1)))
+    if not all(math.isfinite(y) for y in (start_year, end_year, end_year - start_year)):
+        raise ValueError("timeline years and span must be finite")
     if end_year == start_year:
         raise ValueError("timeline start_year and end_year must differ")
 
@@ -250,10 +275,17 @@ def parse_scenario(data: dict, source_path: Path | None = None) -> Scenario:
         )
         for item in data.get("events") or []
     ]
+    for event in events:
+        if not math.isfinite(event.year):
+            raise ValueError("event year must be finite")
+        if not math.isfinite(event.hold_years) or event.hold_years < 0:
+            raise ValueError("event hold_years must be finite and non-negative")
     eras = [
         EraLabel(year=float(item["year"]), label=str(item["label"]))
         for item in (timeline.get("eras") or data.get("eras") or [])
     ]
+    if any(not math.isfinite(era.year) for era in eras):
+        raise ValueError("era year must be finite")
     legend = [
         LegendItem(label=str(item["label"]), color=_as_rgb(item.get("color"), (156, 48, 38)))
         for item in data.get("legend") or []
@@ -295,7 +327,7 @@ def parse_scenario(data: dict, source_path: Path | None = None) -> Scenario:
 def load_scenario(path: str | Path) -> Scenario:
     from chronomap.importers import apply_scenario_imports
 
-    source = Path(path)
+    source = Path(path).absolute()
     with source.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
     scenario = parse_scenario(data, source_path=source)
@@ -304,8 +336,65 @@ def load_scenario(path: str | Path) -> Scenario:
 
 
 def year_at_time(scenario: Scenario, t_norm: float) -> float:
-    t_norm = min(1.0, max(0.0, t_norm))
+    if t_norm <= 0 or scenario.frame_count == 1:
+        return scenario.start_year
+    if t_norm >= 1:
+        return scenario.end_year
     return scenario.start_year + (scenario.end_year - scenario.start_year) * t_norm
+
+
+def in_timeline(scenario: Scenario, year: float) -> bool:
+    """Do any frames represent this part of the timeline?"""
+    if scenario.frame_count == 1:
+        return year == scenario.start_year
+    low, high = sorted((scenario.start_year, scenario.end_year))
+    return low <= year <= high
+
+
+def frame_position(scenario: Scenario, year: float) -> float:
+    """Fractional frame index in playback order, snapping numerical noise at ticks."""
+    span = scenario.end_year - scenario.start_year
+    last = scenario.frame_count - 1
+    progress = min(1.0, max(0.0, (year - scenario.start_year) / span))
+    position = progress * last
+    nearest = round(position)
+    if last and year == year_at_time(scenario, nearest / last):
+        return float(nearest)
+    return float(nearest) if abs(position - nearest) <= 1e-9 else position
+
+
+@dataclass(frozen=True)
+class EventWindow:
+    event: EventCard
+    first: int
+    stop: int  # exclusive
+
+
+_Marker = TypeVar("_Marker", EventCard, EraLabel)
+
+
+def frame_markers(scenario: Scenario, markers: list[_Marker]) -> dict[int, _Marker]:
+    """Later crossings win within a frame. A stable sort breaks exact ties by input."""
+    direction = 1 if scenario.end_year > scenario.start_year else -1
+    starts: dict[int, _Marker] = {}
+    for marker in sorted(markers, key=lambda m: direction * m.year):
+        if in_timeline(scenario, marker.year):
+            starts[math.ceil(frame_position(scenario, marker.year))] = marker
+    return starts
+
+
+def event_windows(scenario: Scenario) -> list[EventWindow]:
+    """Resolve the single event slot in playback order, before rendering or SRT export."""
+    direction = 1 if scenario.end_year > scenario.start_year else -1
+    starts = frame_markers(scenario, scenario.events)
+    result = []
+    next_start = scenario.frame_count
+    for first, event in reversed(starts.items()):
+        through = event.year + direction * event.hold_years
+        stop = max(first + 1, math.floor(frame_position(scenario, through)) + 1)
+        result.append(EventWindow(event, first, min(stop, next_start)))
+        next_start = first
+    return result[::-1]
 
 
 def format_year(year: float) -> str:
@@ -313,13 +402,15 @@ def format_year(year: float) -> str:
     if rounded < 0:
         return f"{abs(rounded)} BCE"
     if rounded == 0:
-        return "1 BCE"
+        return "0"
     return f"{rounded} CE"
 
 
 def era_at_year(scenario: Scenario, year: float) -> str:
-    label = scenario.eras[0].label if scenario.eras else ""
-    for era in sorted(scenario.eras, key=lambda e: e.year):
-        if year >= era.year:
-            label = era.label
-    return label
+    if not in_timeline(scenario, year):
+        return ""
+    reached = frame_position(scenario, year)
+    for era in reversed(frame_markers(scenario, scenario.eras).values()):
+        if frame_position(scenario, era.year) <= reached:
+            return era.label
+    return ""

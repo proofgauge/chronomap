@@ -358,3 +358,4 @@ def apply_scenario_imports(scenario, data: dict, base_dir: Path | None) -> None:
             resolved, start_year=scenario.start_year, end_year=scenario.end_year
         )
         merge_imported(scenario, imported)
+        scenario.extra_inputs.append(resolved.absolute())
