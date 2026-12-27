@@ -5,10 +5,19 @@ from __future__ import annotations
 import base64
 import io
 import json
+from bisect import bisect_left
 from pathlib import Path
 
+from chronomap._output import check_outputs, staged_output
 from chronomap.render import FrameRenderer, RenderOptions
-from chronomap.scenario import Scenario, format_year, year_at_time
+from chronomap.scenario import (
+    Scenario,
+    era_at_year,
+    event_windows,
+    format_year,
+    frame_markers,
+    year_at_time,
+)
 
 
 def _jpeg_data_uri(image) -> str:
@@ -16,6 +25,33 @@ def _jpeg_data_uri(image) -> str:
     image.convert("RGB").save(buffer, format="JPEG", quality=82, optimize=True)
     encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
     return f"data:image/jpeg;base64,{encoded}"
+
+
+def _preview_points(scenario: Scenario, budget: int) -> tuple[list[float], list[dict]]:
+    """Sample actual movie frames and only link to chapters visible in the preview."""
+    last = scenario.frame_count - 1
+    count = min(last + 1, max(2, budget))
+    samples = [round(i * last / max(1, count - 1)) for i in range(count)]
+    windows = event_windows(scenario)
+    # Prefer exact event starts near interior sample points. Always keep both endpoints.
+    fixed = {0, count - 1}
+    for window in windows:
+        slot = round(window.first * (count - 1) / max(1, last))
+        if slot not in fixed:
+            samples[slot] = window.first
+            fixed.add(slot)
+    times = [frame / max(1, last) for frame in samples]
+    chapters = []
+    for window in windows:
+        i = bisect_left(samples, window.first)
+        if samples[i] < window.stop:
+            event = window.event
+            chapters.append({"title": event.title, "t": times[i], "year": event.year})
+    for frame, era in frame_markers(scenario, scenario.eras).items():
+        i = bisect_left(samples, frame)
+        if era_at_year(scenario, year_at_time(scenario, times[i])) == era.label:
+            chapters.append({"title": era.label, "t": times[i], "year": era.year})
+    return times, sorted(chapters, key=lambda chapter: chapter["t"])
 
 
 def build_preview_html(
@@ -26,7 +62,7 @@ def build_preview_html(
     keyframes: int = 12,
     supersample: int = 1,
 ) -> str:
-    keyframes = max(2, int(keyframes))
+    times, chapters = _preview_points(scenario, int(keyframes))
     renderer = FrameRenderer(
         scenario,
         RenderOptions(
@@ -42,8 +78,7 @@ def build_preview_html(
         ),
     )
     frames = []
-    for i in range(keyframes):
-        t_norm = i / (keyframes - 1)
+    for t_norm in times:
         year = year_at_time(scenario, t_norm)
         image = renderer.render_time(t_norm)
         frames.append(
@@ -54,20 +89,11 @@ def build_preview_html(
                 "src": _jpeg_data_uri(image),
             }
         )
-    chapters = []
-    for event in scenario.events:
-        span = scenario.end_year - scenario.start_year
-        t_norm = 0.0 if span == 0 else (event.year - scenario.start_year) / span
-        chapters.append({"title": event.title, "t": min(1.0, max(0.0, t_norm)), "year": event.year})
-    for era in scenario.eras:
-        span = scenario.end_year - scenario.start_year
-        t_norm = 0.0 if span == 0 else (era.year - scenario.start_year) / span
-        chapters.append({"title": era.label, "t": min(1.0, max(0.0, t_norm)), "year": era.year})
     payload = {
         "title": scenario.title,
         "subtitle": scenario.subtitle,
         "start": format_year(scenario.start_year),
-        "end": format_year(scenario.end_year),
+        "end": format_year(year_at_time(scenario, 1.0)),
         "frames": frames,
         "chapters": chapters,
     }
@@ -132,7 +158,8 @@ def build_preview_html(
       const frames = DATA.frames;
       let best = frames[0];
       for (const frame of frames) {{
-        if (Math.abs(frame.t - t) < Math.abs(best.t - t)) best = frame;
+        if (frame.t > t) break;
+        best = frame;
       }}
       return best;
     }}
@@ -186,7 +213,7 @@ def write_preview_html(
     supersample: int = 1,
 ) -> Path:
     out = Path(output)
-    out.parent.mkdir(parents=True, exist_ok=True)
+    check_outputs(out, scenario.input_paths)
     html = build_preview_html(
         scenario,
         width=width,
@@ -194,5 +221,7 @@ def write_preview_html(
         keyframes=keyframes,
         supersample=supersample,
     )
-    out.write_text(html, encoding="utf-8")
+    with staged_output(out, inputs=scenario.input_paths) as stage:
+        if stage.write_text(html, encoding="utf-8") != len(html):
+            raise OSError("Incomplete HTML preview")
     return out

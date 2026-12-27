@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from chronomap._output import staged_output
+from chronomap._output import check_outputs, staged_output
 from chronomap.render import FrameRenderer, RenderOptions
 from chronomap.scenario import Scenario
 
@@ -28,7 +28,8 @@ def mux_audio(video: Path, audio: str | Path, output: Path, duration: float) -> 
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("duration must be positive and finite")
     final = Path(output)
-    with staged_output(final) as output:
+    # The video may be muxed in place. Never replace the separate audio input.
+    with staged_output(final, inputs=(Path(audio),)) as output:
         if not ffmpeg_available():
             raise FFmpegError("ffmpeg is required to mux audio")
         audio_path = Path(audio)
@@ -87,7 +88,10 @@ def write_mp4(
         raise ValueError("width and height must be even for yuv420p")
 
     final = Path(output)
-    with staged_output(final) as out:
+    sources = (Path(audio),) if audio else ()
+    if renderer is not None:
+        sources += getattr(getattr(renderer, "scenario", None), "input_paths", ())
+    with staged_output(final, inputs=sources) as out:
         cmd = [
             "ffmpeg",
             "-y",
@@ -197,6 +201,8 @@ def render_scenario_mp4(
         raise ValueError("fps must be positive and finite")
     if scenario.width <= 0 or scenario.height <= 0:
         raise ValueError("width and height must be positive")
+    inputs = scenario.input_paths + ((Path(audio),) if audio else ())
+    check_outputs(Path(output), inputs)
     renderer = FrameRenderer(
         scenario,
         RenderOptions(
@@ -210,7 +216,7 @@ def render_scenario_mp4(
             subtitles=subtitles,
         ),
     )
-    count = max(1, int(round(scenario.duration * scenario.fps)))
+    count = scenario.frame_count
     return write_mp4(
         None,
         output,

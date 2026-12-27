@@ -166,7 +166,8 @@
       const preset = currentPreset();
       if (!preset) return;
       const year = Number($("year").value);
-      $("yearLabel").textContent = year < 0 ? Math.abs(year) + " BCE" : year + " CE";
+      $("yearLabel").textContent = year === 0 ? "0" :
+        (year < 0 ? Math.abs(year) + " BCE" : year + " CE");
     }
 
     async function loadPresets() {
@@ -183,8 +184,9 @@
       const preset = currentPreset();
       $("theme").value = preset.theme;
       $("projection").value = preset.projection;
-      $("year").min = preset.start_year;
-      $("year").max = preset.end_year;
+      $("year").min = Math.min(preset.start_year, preset.end_year);
+      $("year").max = Math.max(preset.start_year, preset.end_year);
+      $("year").dir = preset.end_year < preset.start_year ? "rtl" : "ltr";
       $("year").step = 1;
       $("year").value = preset.end_year;
       syncCli();

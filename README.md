@@ -115,13 +115,84 @@ ruff check
 pytest
 ```
 
-## Replacing an existing export
+## Protecting sources and captions
 
-For map videos with looped audio, choose a regular file in a writable directory with enough room for a new copy. The exporter prepares the replacement beside the destination. It only replaces the previous file after a successful write and a nonempty result. Symlinks and directory destinations are rejected for these file outputs. A nonempty file can still contain invalid media.
+Choose distinct, regular files for `--out` and `--export-srt`. The CLI checks
+both against the scenario, configuration, geographic imports, source SRT
+and audio paths. It rejects aliases such as hard links and paths through a
+linked directory. Existing unrelated regular files can be updated. The
+low-level `mux_audio` helper still supports replacing the video in place and
+protects its audio input.
 
-Use the number of frames sent to FFmpeg for an implicit frame-list duration. The encoder now drains diagnostics to a file and closes on renderer errors. Audio muxing uses separate scratch space even when replacing a video in place.
+Allow room for a new output and caption file, plus a backup of the previous
+SRT. The CLI finishes both writes before replacing either file. If the main
+rename fails, it attempts to restore the previous captions. This cannot
+guarantee a consistent pair after a crash or concurrent edits. Avoid moving
+or editing the inputs and outputs during a run.
 
-Covered entry points include `write_mp4`, `mux_audio`. Run `python -m pytest -q tests/test_output_commit.py` to exercise interrupted and successful writes.
+### Subtitle timing
+
+For a clip with N frames, the first and last timeline years appear at frame
+0 and frame N−1. Generated cues start on the first frame reaching their year
+and stop by N divided by the frame rate. Time stamps use millisecond precision.
+For example, a five-second clip at 10 fps shows a final-year event from
+4.900 to 5.000 seconds. The end time is exclusive. Cues outside the timeline
+are omitted. A single frame represents the opening year. A literal year
+zero is displayed as `0`, distinct from `1 BCE` and `1 CE`.
+
+Run the local regression checks with the development dependencies installed.
+The video checks use FFmpeg and ffprobe when available.
+
+```sh
+python -m pytest -q tests/test_safe_timeline.py tests/test_output_commit.py
+```
+
+### Event cards and chapter markers
+
+Events and era labels follow playback order. For a reverse timeline, specify
+the year where each marker should appear as the year counter decreases.
+An event starts on the first frame that reaches or passes its year. The
+HUD and generated event captions use the same frames. An event outside
+the clip is ignored even if its hold would extend into the clip.
+
+- `hold_years` is a finite, non-negative distance along the timeline.
+  The last year of the hold is included. A zero hold or a hold shorter
+  than the frame spacing still shows the event on its first frame.
+- A new card replaces the previous one permanently. If multiple events
+  fall on one frame, the last one reached wins. For equal years the last
+  entry in `events` wins. Era markers use the same tie rule.
+- An opening event takes priority over the title card. Generated title,
+  era and waypoint cues use only the time left outside event captions.
+  An imported SRT keeps its own timing. On frames under 300 pixels high,
+  an identical burned caption replaces the duplicate card to prevent overlap.
+
+A short reverse timeline makes the frame boundary easy to check.
+
+```yaml
+title: Glow
+timeline: {start_year: 2, end_year: 0}
+output: {duration: 0.72, fps: 4, width: 320, height: 180}
+events:
+  - {year: 0, title: Final}
+```
+
+| Frame time | Display year | Event card | Generated caption |
+| --- | --- | --- | --- |
+| 0 ms | 2 CE | None | Glow |
+| 250 ms | 1 CE | None | Glow |
+| 500 ms | 0 | Final | Final |
+
+The HTML preview samples actual movie frames. It keeps the endpoints and
+uses nearby interior samples for event starts. Chapter buttons link only
+to markers visible in those samples. Increase `--keyframes` if a short
+event falls between samples. A one-frame clip shows just the opening year.
+
+The event tests draw the HUD on a blank canvas. No map data or video
+encoder is needed for these checks.
+
+```sh
+python -m pytest -q tests/test_event_timeline.py
+```
 
 ## Preview timing
 

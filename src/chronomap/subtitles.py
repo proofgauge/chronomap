@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from chronomap._output import staged_output
 from chronomap.fonts import load_font
-from chronomap.scenario import Scenario, format_year
+from chronomap.scenario import (
+    Scenario,
+    event_windows,
+    format_year,
+    frame_markers,
+    frame_position,
+    in_timeline,
+)
 from chronomap.themes import Theme
 
 _TIME = re.compile(
@@ -33,7 +42,7 @@ def parse_timestamp(value: str) -> float:
     minutes = int(match.group("m"))
     seconds = int(match.group("s"))
     millis = int(match.group("ms"))
-    return hours * 3600 + minutes * 60 + seconds + millis / 1000.0
+    return ((hours * 3600 + minutes * 60 + seconds) * 1000 + millis) / 1000.0
 
 
 def format_timestamp(seconds: float) -> str:
@@ -86,23 +95,45 @@ def dump_srt(cues: list[SubtitleCue]) -> str:
 
 def write_srt(path: str | Path, cues: list[SubtitleCue]) -> Path:
     out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(dump_srt(cues), encoding="utf-8")
+    text = dump_srt(cues)
+    with staged_output(out) as stage:
+        if stage.write_text(text, encoding="utf-8") != len(text):
+            raise OSError("Incomplete SRT export")
     return out
 
 
+def _frame_time(scenario: Scenario, frame: int) -> float:
+    # Round down so a frame at i/fps is inside its own cue after an SRT round trip.
+    return (frame * 1000 // scenario.fps) / 1000
+
+
 def year_to_time(scenario: Scenario, year: float) -> float:
-    span = scenario.end_year - scenario.start_year
-    if span == 0:
-        return 0.0
-    t_norm = (year - scenario.start_year) / span
-    t_norm = min(1.0, max(0.0, t_norm))
-    return t_norm * scenario.duration
+    """Use the first sampled frame at or after this point in playback order."""
+    return _frame_time(scenario, math.ceil(frame_position(scenario, year)))
+
+
+def _free_sections(cue: SubtitleCue, cards: list[SubtitleCue]) -> list[SubtitleCue]:
+    """Keep title, era and waypoint captions out of every event's display interval."""
+    start = cue.start
+    sections = []
+    for card in cards:
+        if card.start >= cue.end:
+            break
+        if card.end <= start:
+            continue
+        if start < card.start:
+            sections.append(SubtitleCue(0, start, card.start, cue.text))
+        start = card.end
+    if start < cue.end:
+        sections.append(SubtitleCue(0, start, cue.end, cue.text))
+    return sections
 
 
 def generate_scenario_srt(scenario: Scenario) -> list[SubtitleCue]:
     cues: list[SubtitleCue] = []
-    duration = max(scenario.duration, 0.1)
+    duration = _frame_time(scenario, scenario.frame_count)
+    if scenario.fps > 1000:
+        raise ValueError("SRT timing requires at most 1000 frames per second")
     cues.append(
         SubtitleCue(
             index=1,
@@ -115,8 +146,8 @@ def generate_scenario_srt(scenario: Scenario) -> list[SubtitleCue]:
             ),
         )
     )
-    for era in scenario.eras:
-        start = year_to_time(scenario, era.year)
+    for frame, era in frame_markers(scenario, scenario.eras).items():
+        start = _frame_time(scenario, frame)
         cues.append(
             SubtitleCue(
                 index=len(cues) + 1,
@@ -125,15 +156,9 @@ def generate_scenario_srt(scenario: Scenario) -> list[SubtitleCue]:
                 text=f"{era.label} · {format_year(era.year)}",
             )
         )
-    for event in scenario.events:
-        start = year_to_time(scenario, event.year)
-        hold = year_to_time(scenario, event.year + event.hold_years) - start
-        end = min(duration, start + max(1.0, hold if hold > 0 else duration * 0.1))
-        text = event.title if not event.text else f"{event.title}\n{event.text}"
-        cues.append(SubtitleCue(index=len(cues) + 1, start=start, end=end, text=text))
     for route in scenario.routes:
         for wp in route.waypoints:
-            if not wp.label:
+            if not wp.label or not in_timeline(scenario, wp.year):
                 continue
             start = year_to_time(scenario, wp.year)
             cues.append(
@@ -144,17 +169,28 @@ def generate_scenario_srt(scenario: Scenario) -> list[SubtitleCue]:
                     text=f"{route.name}: {wp.label}",
                 )
             )
-    cues.sort(key=lambda cue: (cue.start, cue.end))
+    cards = []
+    for window in event_windows(scenario):
+        event = window.event
+        start = _frame_time(scenario, window.first)
+        end = _frame_time(scenario, window.stop)
+        cards.append(SubtitleCue(0, start, end, event.caption))
+
+    result = cards.copy()
+    for cue in cues:
+        end = round(min(duration, max(cue.end, cue.start + 0.4)), 3)
+        result.extend(_free_sections(SubtitleCue(0, cue.start, end, cue.text), cards))
+    result.sort(key=lambda cue: (cue.start, cue.end))
     return [
-        SubtitleCue(index=i, start=cue.start, end=max(cue.end, cue.start + 0.4), text=cue.text)
-        for i, cue in enumerate(cues, start=1)
+        SubtitleCue(index=i, start=cue.start, end=cue.end, text=cue.text)
+        for i, cue in enumerate(result, start=1)
     ]
 
 
 def cue_at_time(cues: list[SubtitleCue], seconds: float) -> SubtitleCue | None:
     current = None
     for cue in cues:
-        if cue.start <= seconds <= cue.end:
+        if cue.start <= seconds < cue.end:
             current = cue
     return current
 

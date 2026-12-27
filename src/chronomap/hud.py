@@ -6,7 +6,15 @@ from PIL import Image, ImageDraw
 
 from chronomap.easing import clamp01, ease_out_cubic
 from chronomap.fonts import load_font
-from chronomap.scenario import EventCard, Scenario, era_at_year, format_year
+from chronomap.scenario import (
+    EventCard,
+    Scenario,
+    era_at_year,
+    event_windows,
+    format_year,
+    frame_position,
+    in_timeline,
+)
 from chronomap.themes import Theme
 
 
@@ -113,11 +121,20 @@ def draw_legend(image: Image.Image, scenario: Scenario, theme: Theme) -> None:
 
 
 def active_event(scenario: Scenario, year: float) -> EventCard | None:
-    current = None
-    for event in scenario.events:
-        if event.year <= year <= event.year + event.hold_years:
-            current = event
-    return current
+    """Select the card for a sampled frame, or a requested year between samples."""
+    if not in_timeline(scenario, year):
+        return None
+    position = frame_position(scenario, year)
+    for window in reversed(event_windows(scenario)):
+        if position.is_integer():
+            if window.first <= position < window.stop:
+                return window.event
+        else:
+            # An explicit still can land between movie frames. Respect the exact year.
+            event = window.event
+            if frame_position(scenario, event.year) <= position:
+                return event if abs(year - event.year) <= event.hold_years else None
+    return None
 
 
 def draw_event_card(image: Image.Image, scenario: Scenario, theme: Theme, year: float) -> None:
@@ -128,15 +145,19 @@ def draw_event_card(image: Image.Image, scenario: Scenario, theme: Theme, year: 
     draw = ImageDraw.Draw(overlay, "RGBA")
     width, height = image.size
     card_w = min(460, int(width * 0.38))
-    card_h = 118
+    compact = height < 300
+    card_h = (58 if event.text else 32) if compact else 118
     x = width - card_w - 28
-    y = 28
+    y = 8 if compact else 28
     draw.rounded_rectangle((x, y, x + card_w, y + card_h), radius=8, fill=theme.hud_bg)
     draw.rectangle((x, y, x + 6, y + card_h), fill=(*theme.accent, 240))
     title_font = load_font("serif-bold", max(18, width // 70))
     body_font = load_font("serif", max(14, width // 90))
-    draw.text((x + 20, y + 14), event.title, font=title_font, fill=theme.hud_fg)
-    draw.text((x + 20, y + 48), event.text, font=body_font, fill=theme.hud_muted)
+    draw.text((x + 20, y + (4 if compact else 14)), event.title, font=title_font, fill=theme.hud_fg)
+    if event.text:
+        draw.text(
+            (x + 20, y + (29 if compact else 48)), event.text, font=body_font, fill=theme.hud_muted
+        )
     image.alpha_composite(overlay)
 
 

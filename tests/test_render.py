@@ -58,5 +58,7 @@ def test_poster_png_written(tmp_path: Path) -> None:
     image = render_frame(scenario, year=117, width=800, height=450, supersample=1)
     path = tmp_path / "poster.png"
     image.save(path)
-    loaded = Image.open(path)
-    assert loaded.size == (800, 450)
+    with Image.open(path) as loaded:
+        assert loaded.size == (800, 450)
+        assert loaded.mode == image.mode
+        assert loaded.tobytes() == image.tobytes()
